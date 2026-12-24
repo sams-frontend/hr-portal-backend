@@ -29,7 +29,7 @@ class RegistrationController extends Controller
      * Get Form Options
      *
      * Fetches dropdown options required for employee registration forms.
-     * `reporting_managers` lists active Admins and the employees set as a department's manager; a department's
+     * `reporting_managers` lists active Admins, employees marked as a reporting manager and department managers; a department's
      * `reporting_manager_id` is its default manager (null when not assigned).
      *
      * @group User Management
@@ -52,6 +52,7 @@ class RegistrationController extends Controller
                 ->where('role_id', '!=', 1) // role_id 1 is Super Admin, who already approves every leave
                 ->where('is_disable', false)
                 ->where(fn ($q) => $q->where('role_id', 2) // role_id 2 is Admin
+                    ->orWhere('is_reporting_manager', true)
                     ->orWhereIn('id', Department::whereNotNull('reporting_manager_id')->select('reporting_manager_id')))
                 ->orderBy('first_name')
                 ->orderBy('last_name')
@@ -303,6 +304,7 @@ class RegistrationController extends Controller
      * @bodyParam date_of_joining date nullable Example: 2024-01-01
      * @bodyParam employee_type_id integer nullable Example: 1
      * @bodyParam reporting_manager_id integer nullable Any employee; defaults to the department's reporting manager when empty. Example: 5
+     * @bodyParam is_reporting_manager boolean nullable Whether this employee can be chosen as a reporting manager. Example: true
      * @bodyParam current_location string nullable Example: Mumbai
      * @bodyParam work_mode string nullable Example: remote,onsite,hybrid
      *
@@ -323,6 +325,7 @@ class RegistrationController extends Controller
             'date_of_joining' => 'nullable|date',
             'employee_type_id' => 'nullable|exists:employee_types,id',
             'reporting_manager_id' => 'nullable|integer|exists:users,id|different:emp_id',
+            'is_reporting_manager' => 'nullable|boolean',
             'current_location' => 'nullable|string|max:255',
             'work_mode' => 'nullable|string|in:remote,onsite,hybrid',
         ]);
@@ -343,6 +346,9 @@ class RegistrationController extends Controller
                 'office_id', 'office_email', 'department_id', 'designation_id', 'date_of_joining',
                 'employee_type_id', 'reporting_manager_id', 'current_location', 'work_mode',
             ]));
+            if ($request->has('is_reporting_manager')) {
+                $user->is_reporting_manager = $request->boolean('is_reporting_manager');
+            }
             // Forms send the joining date on every save; recalculating only on a real change keeps an extended probation.
             $joined = $user->date_of_joining ? Carbon::parse($user->date_of_joining) : null;
             if ($joined?->toDateString() !== $previousJoining) {

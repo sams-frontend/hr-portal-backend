@@ -50,6 +50,7 @@ class User extends Authenticatable implements JWTSubject
         'specially_abled',
         'employee_type_id',
         'reporting_manager_id',
+        'is_reporting_manager',
         'reporting_TL_id',
         'is_disable',
         'profile_picture',
@@ -80,6 +81,7 @@ class User extends Authenticatable implements JWTSubject
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_reporting_manager' => 'boolean',
         ];
     }
 
