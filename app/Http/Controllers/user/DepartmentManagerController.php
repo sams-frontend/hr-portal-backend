@@ -17,6 +17,7 @@ class DepartmentManagerController extends Controller
      * List Department Reporting Managers
      *
      * Every department with its default reporting manager (null when not assigned) and number of active employees.
+     * `employees` lists everyone who can be assigned as a department's manager (active, not the Super Admin).
      *
      * @group Department Reporting Managers
      * @authenticated
@@ -27,7 +28,8 @@ class DepartmentManagerController extends Controller
      *    {"id": 1, "name": "IT", "employees_count": 12,
      *     "reporting_manager": {"id": 5, "first_name": "John", "last_name": "Doe", "office_email": "john@company.com"}},
      *    {"id": 2, "name": "Marketing", "employees_count": 4, "reporting_manager": null}
-     *  ]
+     *  ],
+     *  "employees": [{"id": 5, "first_name": "John", "last_name": "Doe", "department_id": 1}]
      * }
      */
     public function index()
@@ -40,6 +42,12 @@ class DepartmentManagerController extends Controller
         return response()->json([
             'status' => true,
             'data' => $departments->map(fn ($department) => $this->format($department)),
+            'employees' => User::select('id', 'first_name', 'last_name', 'department_id')
+                ->where('role_id', '!=', 1)
+                ->where('is_disable', false)
+                ->orderBy('first_name')
+                ->orderBy('last_name')
+                ->get(),
         ]);
     }
 
