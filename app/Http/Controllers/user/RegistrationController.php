@@ -334,16 +334,17 @@ class RegistrationController extends Controller
         try {
             DB::beginTransaction();
             $user = User::findOrFail($request->emp_id);
+            $previousJoining = $user->date_of_joining ? Carbon::parse($user->date_of_joining)->toDateString() : null;
 
             // Only touch the fields that were sent, so a form that omits one (e.g. office_email) does not erase it.
             $user->fill($request->only([
                 'office_id', 'office_email', 'department_id', 'designation_id', 'date_of_joining',
                 'employee_type_id', 'reporting_manager_id', 'current_location', 'work_mode',
             ]));
-            if ($request->has('date_of_joining')) {
-                $user->probation_end_date = $request->date_of_joining
-                    ? Carbon::parse($request->date_of_joining)->addMonths(3)->toDateString()
-                    : null;
+            // Forms send the joining date on every save; recalculating only on a real change keeps an extended probation.
+            $joined = $user->date_of_joining ? Carbon::parse($user->date_of_joining) : null;
+            if ($joined?->toDateString() !== $previousJoining) {
+                $user->probation_end_date = $joined?->copy()->addMonths(3)->toDateString();
             }
             $user->reporting_manager_id ??= Department::defaultManagerIdFor($user->department_id, $user->id);
             $user->save();

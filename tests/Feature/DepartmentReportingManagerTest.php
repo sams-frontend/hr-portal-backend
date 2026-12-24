@@ -185,3 +185,21 @@ it('keeps saved employment details that are left out of the request', function (
     expect($employee->office_email)->toBeNull()
         ->and($employee->probation_end_date)->toBe('2026-05-01');
 });
+
+it('recalculates probation only when the joining date changes', function () {
+    $employee = staff(['date_of_joining' => '2026-01-15', 'probation_end_date' => '2026-07-15']); // extended probation
+
+    saveEmployment($employee, ['reporting_manager_id' => $this->admin->id])->assertOk(); // re-sends the same joining date
+    expect($employee->refresh()->probation_end_date)->toBe('2026-07-15')
+        ->and($employee->reporting_manager_id)->toBe($this->admin->id);
+
+    saveEmployment($employee, ['date_of_joining' => '2026-02-01'])->assertOk();
+    expect($employee->refresh()->probation_end_date)->toBe('2026-05-01');
+
+    $new = staff(); // first save of a new employee
+    saveEmployment($new)->assertOk();
+    expect($new->refresh()->probation_end_date)->toBe('2026-04-15');
+
+    saveEmployment($new, ['date_of_joining' => null])->assertOk();
+    expect($new->refresh()->probation_end_date)->toBeNull();
+});
