@@ -289,6 +289,7 @@ class RegistrationController extends Controller
      * Save Employment Details
      *
      * Stores employment-related details for a user.
+     * Fields left out of the request keep their saved value; send null to clear one.
      *
      * @group User Management
      *
@@ -332,19 +333,20 @@ class RegistrationController extends Controller
         }
         try {
             DB::beginTransaction();
-            User::where('id', $request->emp_id,)->update([
-                'office_id' => $request->office_id,
-                'office_email' => $request->office_email,
-                'department_id' => $request->department_id,
-                'designation_id' => $request->designation_id,
-                'date_of_joining' => $request->date_of_joining,
-                'probation_end_date' => Carbon::parse($request->date_of_joining)->addMonths(3),
-                'employee_type_id' => $request->employee_type_id,
-                'reporting_manager_id' => $request->reporting_manager_id
-                    ?? Department::defaultManagerIdFor($request->department_id, $request->emp_id),
-                'current_location' => $request->current_location ?? null,
-                'work_mode' => $request->work_mode ?? null,
-            ]);
+            $user = User::findOrFail($request->emp_id);
+
+            // Only touch the fields that were sent, so a form that omits one (e.g. office_email) does not erase it.
+            $user->fill($request->only([
+                'office_id', 'office_email', 'department_id', 'designation_id', 'date_of_joining',
+                'employee_type_id', 'reporting_manager_id', 'current_location', 'work_mode',
+            ]));
+            if ($request->has('date_of_joining')) {
+                $user->probation_end_date = $request->date_of_joining
+                    ? Carbon::parse($request->date_of_joining)->addMonths(3)->toDateString()
+                    : null;
+            }
+            $user->reporting_manager_id ??= Department::defaultManagerIdFor($user->department_id, $user->id);
+            $user->save();
             DB::commit();
             return response()->json([
                 'status' => true,

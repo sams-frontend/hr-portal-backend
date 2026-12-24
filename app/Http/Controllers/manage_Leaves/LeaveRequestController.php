@@ -460,7 +460,6 @@ class LeaveRequestController extends Controller
     public function approveLeave(Request $request, $id)
     {
         try {
-            DB::beginTransaction();
             $leaveRequest = LeaveRequest::findOrFail($id);
             $approver = Auth::user();
 
@@ -481,6 +480,9 @@ class LeaveRequestController extends Controller
             if (in_array($approval->status, ['approved', 'rejected'])) {
                 return response()->json(['message' => 'You have already processed this request.'], 400);
             }
+
+            // Start only after the checks above: their early returns would leave the transaction open.
+            DB::beginTransaction();
 
             // Approve current level
             $approval->status = 'approved';

@@ -118,7 +118,7 @@ it('uses the department manager unless another one is chosen', function () {
     saveEmployment($a, ['reporting_manager_id' => $a->id])->assertStatus(422);
 
     $this->lead->update(['is_disable' => true]);
-    saveEmployment($a)->assertOk();
+    saveEmployment($a, ['reporting_manager_id' => null])->assertOk();
     expect($a->refresh()->reporting_manager_id)->toBeNull();
 });
 
@@ -163,4 +163,25 @@ it('lets a manager with the Employee role see and approve only their own team\'s
     api($this->lead, 'POST', "/leave/{$mine}/approve")->assertOk();
     api($this->lead, 'POST', "/leave/{$other}/approve")->assertForbidden();
     api($member, 'GET', '/leave-requests')->assertForbidden();
+});
+
+it('keeps saved employment details that are left out of the request', function () {
+    $employee = staff(['work_mode' => 'remote', 'date_of_joining' => '2026-01-15', 'probation_end_date' => '2026-04-15',
+        'reporting_manager_id' => $this->admin->id]);
+    $email = $employee->office_email;
+
+    api($this->admin, 'POST', '/user/employment-details', ['emp_id' => $employee->id, 'current_location' => 'Pune'])->assertOk();
+    $employee->refresh();
+    expect($employee->office_email)->toBe($email)
+        ->and($employee->work_mode)->toBe('remote')
+        ->and($employee->probation_end_date)->toBe('2026-04-15')
+        ->and($employee->reporting_manager_id)->toBe($this->admin->id)
+        ->and($employee->current_location)->toBe('Pune');
+
+    api($this->admin, 'POST', '/user/employment-details', [
+        'emp_id' => $employee->id, 'office_email' => null, 'date_of_joining' => '2026-02-01',
+    ])->assertOk();
+    $employee->refresh();
+    expect($employee->office_email)->toBeNull()
+        ->and($employee->probation_end_date)->toBe('2026-05-01');
 });
