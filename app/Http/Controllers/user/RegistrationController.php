@@ -29,7 +29,7 @@ class RegistrationController extends Controller
      * Get Form Options
      *
      * Fetches dropdown options required for employee registration forms.
-     * `reporting_managers` lists every active employee except the Super Admin; a department's
+     * `reporting_managers` lists active Admins and the employees set as a department's manager; a department's
      * `reporting_manager_id` is its default manager (null when not assigned).
      *
      * @group User Management
@@ -51,6 +51,8 @@ class RegistrationController extends Controller
             $reporting_managers = User::select('id', 'first_name', 'last_name', 'department_id')
                 ->where('role_id', '!=', 1) // role_id 1 is Super Admin, who already approves every leave
                 ->where('is_disable', false)
+                ->where(fn ($q) => $q->where('role_id', 2) // role_id 2 is Admin
+                    ->orWhereIn('id', Department::whereNotNull('reporting_manager_id')->select('reporting_manager_id')))
                 ->orderBy('first_name')
                 ->orderBy('last_name')
                 ->get();

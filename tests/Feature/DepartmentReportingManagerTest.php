@@ -92,15 +92,28 @@ it('applies the manager to existing employees only as asked', function () {
         ->and($boss->refresh()->reporting_manager_id)->toBeNull();
 });
 
-it('offers every active employee as a manager in the form options', function () {
-    $disabled = staff(['is_disable' => true]);
-    assignManager($this->lead->id);
+it('offers only admins and department managers in the form options', function () {
+    $employee = staff();
+    $managerIds = fn () => collect(api($this->admin, 'GET', '/user/form-options')->assertOk()->json('reporting_managers'))->pluck('id')->all();
 
-    $options = api($this->admin, 'GET', '/user/form-options')->assertOk()->json();
-    expect(collect($options['reporting_managers'])->pluck('id')->all())
-        ->toContain($this->lead->id, $this->admin->id)
-        ->not->toContain($disabled->id, $this->superAdmin->id)
-        ->and(collect($options['departments'])->firstWhere('id', 2)['reporting_manager_id'])->toBe($this->lead->id);
+    expect($managerIds())->toBe([$this->admin->id]);
+
+    assignManager($this->lead->id)->assertOk();
+    expect($managerIds())->toEqualCanonicalizing([$this->admin->id, $this->lead->id])->not->toContain($employee->id);
+    $departments = collect(api($this->admin, 'GET', '/user/form-options')->json('departments'));
+    expect($departments->firstWhere('id', 2)['reporting_manager_id'])->toBe($this->lead->id);
+
+    $this->lead->update(['is_disable' => true]);
+    expect($managerIds())->toBe([$this->admin->id]);
+});
+
+it('lists every active employee as a candidate for department manager', function () {
+    $disabled = staff(['is_disable' => true]);
+
+    $ids = collect(api($this->admin, 'GET', '/departments/reporting-managers')->assertOk()->json('employees'))->pluck('id')->all();
+    expect($ids)->toContain($this->lead->id, $this->admin->id)
+        ->not->toContain($disabled->id)
+        ->not->toContain($this->superAdmin->id);
 });
 
 it('uses the department manager unless another one is chosen', function () {
