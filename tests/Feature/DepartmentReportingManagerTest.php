@@ -107,6 +107,28 @@ it('offers only admins and department managers in the form options', function ()
     expect($managerIds())->toBe([$this->admin->id]);
 });
 
+it('lets HR mark an employee as a reporting manager from the employee form', function () {
+    $listed = fn (User $u) => collect(api($this->admin, 'GET', '/user/form-options')->assertOk()->json('reporting_managers'))->contains('id', $u->id);
+    $flag = fn (User $u) => api($this->admin, 'GET', "/employees/{$u->uuid}")->assertOk()->json('data.is_reporting_manager');
+    $employee = staff();
+    $member = staff();
+    expect($listed($employee))->toBeFalse()->and($flag($employee))->toBeFalse();
+
+    saveEmployment($employee, ['is_reporting_manager' => true])->assertOk();
+    expect($listed($employee))->toBeTrue()->and($flag($employee))->toBeTrue()
+        ->and($employee->refresh()->role_id)->toBe(3);
+    saveEmployment($member, ['reporting_manager_id' => $employee->id])->assertOk();
+
+    saveEmployment($employee)->assertOk(); // left out: unchanged
+    expect($listed($employee))->toBeTrue();
+
+    saveEmployment($employee, ['is_reporting_manager' => false])->assertOk();
+    expect($listed($employee))->toBeFalse()->and($flag($employee))->toBeFalse()
+        ->and($member->refresh()->reporting_manager_id)->toBe($employee->id);
+
+    saveEmployment($employee, ['is_reporting_manager' => 'maybe'])->assertStatus(422);
+});
+
 it('lists every active employee as a candidate for department manager', function () {
     $disabled = staff(['is_disable' => true]);
 

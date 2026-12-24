@@ -86,6 +86,8 @@ class UserResource extends JsonResource
             }),
 
 
+            'is_reporting_manager' => (bool) $this->is_reporting_manager,
+
             'reporting_manager' => [
                 'id' => $this->reportingManager?->id ?? '',
                 'name' => $this->reportingManager
