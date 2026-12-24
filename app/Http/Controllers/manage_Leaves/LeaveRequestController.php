@@ -757,7 +757,11 @@ class LeaveRequestController extends Controller
             // Role-based filtering: use the role name
             $roleName = $user->role->name ?? null;
 
-            if ($roleName === 'Admin') {
+            // Any employee can be a reporting manager, so an Employee who has been asked to approve leave also sees those requests.
+            $isApprover = $roleName !== 'Super Admin'
+                && ($user->teamMembers()->exists() || LeaveApproval::where('approver_id', $user->id)->exists());
+
+            if ($roleName === 'Admin' || $isApprover) {
                 // Log::info('[leaves.index] ROLE = Admin; fetching level 2 pending approvals');
                 $query->whereHas('approvals', function ($q) use ($user) {
                     $q->where('level', 2)

@@ -12,6 +12,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\resignation\ResignationController;
 use App\Http\Controllers\user\ProfileController;
 use App\Http\Controllers\user\AuthController;
+use App\Http\Controllers\user\DepartmentManagerController;
 use App\Http\Controllers\user\EmployeeController;
 use App\Http\Controllers\user\RegistrationController;
 use App\Models\Appreciation;
@@ -48,6 +49,9 @@ Route::middleware(['verify.tokens'])->group(function () {
         Route::post('/employment-details', [RegistrationController::class, 'saveEmploymentDetails'])->name('user.employmentDetails.save');
         Route::post('/documents', [RegistrationController::class, 'saveDocuments'])->name('user.documents.save');
     });
+
+    Route::get('/departments/reporting-managers', [DepartmentManagerController::class, 'index']);
+    Route::put('/departments/{id}/reporting-manager', [DepartmentManagerController::class, 'update'])->whereNumber('id');
 
     Route::prefix('employees')->group(function () {
         Route::get('/', [EmployeeController::class, 'index']);      // List

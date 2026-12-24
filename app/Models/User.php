@@ -127,6 +127,19 @@ class User extends Authenticatable implements JWTSubject
         return $this->hasMany(User::class, 'reporting_manager_id');
     }
 
+    /** IDs of everyone above this user: their manager, the manager's manager, and so on. */
+    public function managerChainIds(): array
+    {
+        $ids = [];
+        $next = $this->reporting_manager_id;
+        while ($next && ! in_array($next, $ids, true)) {
+            $ids[] = $next;
+            $next = self::whereKey($next)->value('reporting_manager_id');
+        }
+
+        return $ids;
+    }
+
     public function resignationRequests()
     {
         return $this->hasOne(ResignationRequest::class, 'user_id');
