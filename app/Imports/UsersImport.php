@@ -4,6 +4,7 @@ namespace App\Imports;
 
 use App\Http\Controllers\user\RegistrationController;
 use App\Models\Address;
+use App\Models\Department;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
@@ -133,7 +134,7 @@ class UsersImport implements WithHeadingRow
             'department_id' => 'nullable|integer|exists:departments,id',
             'designation_id' => 'nullable|integer|exists:designations,id',
             'employee_type_id' => 'nullable|integer|exists:employee_types,id',
-            'reporting_manager_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('is_disable', false)],
+            'reporting_manager_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where(fn ($q) => $q->where('is_disable', false))],
             'date_of_joining' => 'bail|nullable|date_format:Y-m-d',
             'work_mode' => 'nullable|in:remote,onsite,hybrid',
             'current_location' => 'nullable|string|max:255',
@@ -246,8 +247,9 @@ class UsersImport implements WithHeadingRow
                 'salutation', 'first_name', 'middle_name', 'last_name', 'gender', 'office_id',
                 'personal_email', 'office_email', 'phone_no', 'alt_phone_no', 'department_id',
                 'designation_id', 'date_of_joining', 'date_of_birth', 'marital_status', 'about',
-                'current_location', 'blood_grp', 'specially_abled', 'employee_type_id', 'reporting_manager_id',
+                'current_location', 'blood_grp', 'specially_abled', 'employee_type_id',
             ]),
+            'reporting_manager_id' => $data['reporting_manager_id'] ?? Department::defaultManagerIdFor($data['department_id'] ?? null),
             'work_mode' => $data['work_mode'] ?? 'onsite',
             'role_id' => 3, // Employee
             'probation_end_date' => $data['date_of_joining'] ? Carbon::parse($data['date_of_joining'])->addMonths(3) : null,

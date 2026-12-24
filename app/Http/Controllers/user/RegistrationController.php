@@ -29,26 +29,30 @@ class RegistrationController extends Controller
      * Get Form Options
      *
      * Fetches dropdown options required for employee registration forms.
+     * `reporting_managers` lists every active employee except the Super Admin; a department's
+     * `reporting_manager_id` is its default manager (null when not assigned).
      *
      * @group User Management
      *
      * @response 200 {
      *  "status": true,
-     *  "departments": [{"id": 1, "name": "HR"}],
+     *  "departments": [{"id": 1, "name": "HR", "reporting_manager_id": 1}],
      *  "designations": [{"id": 1, "name": "Manager"}],
      *  "employee_types": [{"id": 1, "name": "Full Time"}],
-     *  "reporting_managers": [{"id": 1, "first_name": "John", "last_name": "Doe"}]
+     *  "reporting_managers": [{"id": 1, "first_name": "John", "last_name": "Doe", "department_id": 1}]
      * }
      */
     public function sendFormOptions()
     {
         try {
-            $departments = Department::select('id', 'name')->get();
+            $departments = Department::select('id', 'name', 'reporting_manager_id')->get();
             $designations = Designation::select('id', 'name')->get();
             $employee_types = EmployeeType::select('id', 'name')->get();
-            $reporting_managers = User::select('id', 'first_name', 'last_name')
-                ->where('role_id', 2) //  role_id 2 is for Admin
+            $reporting_managers = User::select('id', 'first_name', 'last_name', 'department_id')
+                ->where('role_id', '!=', 1) // role_id 1 is Super Admin, who already approves every leave
                 ->where('is_disable', false)
+                ->orderBy('first_name')
+                ->orderBy('last_name')
                 ->get();
 
             return response()->json([
@@ -285,6 +289,7 @@ class RegistrationController extends Controller
      * Save Employment Details
      *
      * Stores employment-related details for a user.
+     * Fields left out of the request keep their saved value; send null to clear one.
      *
      * @group User Management
      *
@@ -295,7 +300,7 @@ class RegistrationController extends Controller
      * @bodyParam designation_id integer nullable Example: 2
      * @bodyParam date_of_joining date nullable Example: 2024-01-01
      * @bodyParam employee_type_id integer nullable Example: 1
-     * @bodyParam reporting_manager_id integer nullable Example: 5
+     * @bodyParam reporting_manager_id integer nullable Any employee; defaults to the department's reporting manager when empty. Example: 5
      * @bodyParam current_location string nullable Example: Mumbai
      * @bodyParam work_mode string nullable Example: remote,onsite,hybrid
      *
@@ -310,12 +315,12 @@ class RegistrationController extends Controller
         $validator = Validator::make($request->all(), [
             'emp_id' => 'required|exists:users,id',
             'office_id' => ['nullable', 'string', 'max:255', Rule::unique('users', 'office_id')->ignore($request->emp_id)],
-            'office_email' => 'nullable|email|max:255|unique:users,office_email',
+            'office_email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'office_email')->ignore($request->emp_id)],
             'department_id' => 'nullable|exists:departments,id',
             'designation_id' => 'nullable|exists:designations,id',
             'date_of_joining' => 'nullable|date',
             'employee_type_id' => 'nullable|exists:employee_types,id',
-            'reporting_manager_id' => 'nullable|exists:users,id',
+            'reporting_manager_id' => 'nullable|integer|exists:users,id|different:emp_id',
             'current_location' => 'nullable|string|max:255',
             'work_mode' => 'nullable|string|in:remote,onsite,hybrid',
         ]);
@@ -328,18 +333,21 @@ class RegistrationController extends Controller
         }
         try {
             DB::beginTransaction();
-            User::where('id', $request->emp_id,)->update([
-                'office_id' => $request->office_id,
-                'office_email' => $request->office_email,
-                'department_id' => $request->department_id,
-                'designation_id' => $request->designation_id,
-                'date_of_joining' => $request->date_of_joining,
-                'probation_end_date' => Carbon::parse($request->date_of_joining)->addMonths(3),
-                'employee_type_id' => $request->employee_type_id,
-                'reporting_manager_id' => $request->reporting_manager_id ?? null,
-                'current_location' => $request->current_location ?? null,
-                'work_mode' => $request->work_mode ?? null,
-            ]);
+            $user = User::findOrFail($request->emp_id);
+            $previousJoining = $user->date_of_joining ? Carbon::parse($user->date_of_joining)->toDateString() : null;
+
+            // Only touch the fields that were sent, so a form that omits one (e.g. office_email) does not erase it.
+            $user->fill($request->only([
+                'office_id', 'office_email', 'department_id', 'designation_id', 'date_of_joining',
+                'employee_type_id', 'reporting_manager_id', 'current_location', 'work_mode',
+            ]));
+            // Forms send the joining date on every save; recalculating only on a real change keeps an extended probation.
+            $joined = $user->date_of_joining ? Carbon::parse($user->date_of_joining) : null;
+            if ($joined?->toDateString() !== $previousJoining) {
+                $user->probation_end_date = $joined?->copy()->addMonths(3)->toDateString();
+            }
+            $user->reporting_manager_id ??= Department::defaultManagerIdFor($user->department_id, $user->id);
+            $user->save();
             DB::commit();
             return response()->json([
                 'status' => true,
@@ -498,6 +506,7 @@ class RegistrationController extends Controller
      * date_of_joining (YYYY-MM-DD, probation end = joining + 3 months), work_mode (remote/onsite/hybrid, default onsite),
      * current_location, about, current_address2, same_as_current (yes/no), permanent_address1, permanent_address2,
      * permanent_city, permanent_state, permanent_pincode, permanent_country.
+     * When reporting_manager_id is empty the department's default reporting manager is used.
      * The permanent_* columns (except permanent_address2) are required unless same_as_current is "yes".
      *
      * personal_email, phone_no, alt_phone_no, office_id and office_email must be unique across existing
