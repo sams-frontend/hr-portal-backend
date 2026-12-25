@@ -93,7 +93,7 @@ return [
         'enabled' => true,
 
         // The base URL to use in the API tester. Leave as null to be the same as the displayed URL (`scribe.base_url`).
-        'base_url' => 'http://127.0.0.1:8000',
+        'base_url' => null,
 
         // [Laravel Sanctum] Fetch a CSRF token before each request, and add it as an X-XSRF-TOKEN header.
         'use_csrf' => false,
@@ -136,7 +136,7 @@ return [
         'placeholder' =>  'your-token-here',
 
         // Any extra authentication-related info for your users. Markdown and HTML are supported.
-        'extra_info' => 'You can retrieve your token by visiting your dashboard and clicking <b>Generate API token</b>.',
+        'extra_info' => 'Get a token by logging in: call <code>POST /api/auth/check</code> with your mobile number to receive an OTP, then <code>POST /api/auth/login</code> with the mobile number and OTP. Use <code>tokens.access_token</code> from the response as the Bearer token.',
     ],
 
     // Example requests for each endpoint will be shown in each of these languages.
