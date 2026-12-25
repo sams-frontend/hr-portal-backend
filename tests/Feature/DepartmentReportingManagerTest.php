@@ -1,5 +1,6 @@
 <?php
 
+use App\Imports\UsersImport;
 use App\Models\Department;
 use App\Models\LeaveBalance;
 use App\Models\LeaveType;
@@ -154,6 +155,22 @@ it('uses the department manager unless another one is chosen', function () {
     $this->lead->update(['is_disable' => true]);
     saveEmployment($a, ['reporting_manager_id' => null])->assertOk();
     expect($a->refresh()->reporting_manager_id)->toBeNull();
+});
+
+it('uses the department manager for imported rows without one', function () {
+    assignManager($this->lead->id);
+    $row = fn ($n, $manager) => ['row' => $n, 'data' => [
+        'first_name' => 'Imp', 'last_name' => 'Row', 'gender' => 'Male', 'personal_email' => "imp{$n}@example.com",
+        'phone_no' => (string) (9400000000 + $n), 'date_of_birth' => '1995-05-10', 'department_id' => 2,
+        'reporting_manager_id' => $manager, 'current_address1' => 'x', 'current_city' => 'x', 'current_state' => 'x',
+        'current_pincode' => '400001', 'current_country' => 'India', 'same_as_current' => 'yes',
+    ]];
+
+    $result = (new UsersImport())->process(collect([$row(2, null), $row(3, $this->admin->id)]));
+
+    expect($result['failed'])->toBe([])
+        ->and(User::where('personal_email', 'imp2@example.com')->value('reporting_manager_id'))->toBe($this->lead->id)
+        ->and(User::where('personal_email', 'imp3@example.com')->value('reporting_manager_id'))->toBe($this->admin->id);
 });
 
 it('lets a manager with the Employee role see and approve only their own team\'s leave', function () {
