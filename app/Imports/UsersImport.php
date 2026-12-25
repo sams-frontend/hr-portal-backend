@@ -47,10 +47,17 @@ class UsersImport implements WithHeadingRow
 
     public const MAX_ROWS = 1000;
 
-    private const DATE_COLUMNS = ['date_of_birth', 'date_of_joining'];
+    /** Columns with a fixed set of choices. */
+    public const ALLOWED_VALUES = [
+        'gender' => ['Male', 'Female', 'Other'],
+        'work_mode' => ['remote', 'onsite', 'hybrid'],
+        'same_as_current' => ['yes', 'no'],
+    ];
+
+    public const DATE_COLUMNS = ['date_of_birth', 'date_of_joining'];
 
     /** Numeric foreign keys; every other column is treated as text. */
-    private const ID_COLUMNS = ['department_id', 'designation_id', 'employee_type_id', 'reporting_manager_id'];
+    public const ID_COLUMNS = ['department_id', 'designation_id', 'employee_type_id', 'reporting_manager_id'];
 
     /** Header names (normalised the same way WithHeadingRow does) found in the file. */
     public function headings(UploadedFile $file): array
@@ -121,7 +128,7 @@ class UsersImport implements WithHeadingRow
             'first_name' => 'required|string|max:255',
             'middle_name' => 'nullable|string|max:255',
             'last_name' => 'required|string|max:255',
-            'gender' => 'required|in:Male,Female,Other',
+            'gender' => ['required', Rule::in(self::ALLOWED_VALUES['gender'])],
             'date_of_birth' => 'bail|required|date_format:Y-m-d|before:today',
             'marital_status' => 'nullable|string|max:50',
             'blood_grp' => 'nullable|string|max:5',
@@ -136,7 +143,7 @@ class UsersImport implements WithHeadingRow
             'employee_type_id' => 'nullable|integer|exists:employee_types,id',
             'reporting_manager_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where(fn ($q) => $q->where('is_disable', false))],
             'date_of_joining' => 'bail|nullable|date_format:Y-m-d',
-            'work_mode' => 'nullable|in:remote,onsite,hybrid',
+            'work_mode' => ['nullable', Rule::in(self::ALLOWED_VALUES['work_mode'])],
             'current_location' => 'nullable|string|max:255',
             'about' => 'nullable|string',
             'current_address1' => 'required|string|max:255',
@@ -145,7 +152,7 @@ class UsersImport implements WithHeadingRow
             'current_state' => 'required|string|max:100',
             'current_pincode' => 'required|string|max:10',
             'current_country' => 'required|string|max:100',
-            'same_as_current' => 'nullable|in:yes,no',
+            'same_as_current' => ['nullable', Rule::in(self::ALLOWED_VALUES['same_as_current'])],
             'permanent_address1' => 'required_unless:same_as_current,yes|nullable|string|max:255',
             'permanent_address2' => 'nullable|string|max:255',
             'permanent_city' => 'required_unless:same_as_current,yes|nullable|string|max:100',
@@ -195,6 +202,11 @@ class UsersImport implements WithHeadingRow
                 $value = $this->normaliseDate($value);
             } elseif (is_scalar($value) && ! in_array($column, self::ID_COLUMNS, true)) {
                 $value = (string) $value; // e.g. phone numbers / pincodes that Excel stored as numbers
+            }
+
+            // The template's dropdowns read "3 - Finance"; only the ID matters.
+            if (is_string($value) && in_array($column, self::ID_COLUMNS, true) && preg_match('/^(\d+)\s+-\s/', $value, $match)) {
+                $value = $match[1];
             }
 
             $data[$column] = $value;

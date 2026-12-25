@@ -129,6 +129,18 @@ class User extends Authenticatable implements JWTSubject
         return $this->hasMany(User::class, 'reporting_manager_id');
     }
 
+    /** The people offered in reporting manager dropdowns: active Admins, employees marked as managers and department managers. */
+    public function scopeSelectableAsManager($query)
+    {
+        return $query->where('role_id', '!=', 1) // role_id 1 is Super Admin, who already approves every leave
+            ->where('is_disable', false)
+            ->where(fn ($q) => $q->where('role_id', 2) // role_id 2 is Admin
+                ->orWhere('is_reporting_manager', true)
+                ->orWhereIn('id', Department::whereNotNull('reporting_manager_id')->select('reporting_manager_id')))
+            ->orderBy('first_name')
+            ->orderBy('last_name');
+    }
+
     /** IDs of everyone above this user: their manager, the manager's manager, and so on. */
     public function managerChainIds(): array
     {

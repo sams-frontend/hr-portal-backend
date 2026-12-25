@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\user;
 
+use App\Exports\EmployeeImportTemplate;
 use App\Http\Controllers\Controller;
 use App\Imports\UsersImport;
 use App\Models\Address;
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class RegistrationController extends Controller
 {
@@ -49,13 +50,7 @@ class RegistrationController extends Controller
             $designations = Designation::select('id', 'name')->get();
             $employee_types = EmployeeType::select('id', 'name')->get();
             $reporting_managers = User::select('id', 'first_name', 'last_name', 'department_id')
-                ->where('role_id', '!=', 1) // role_id 1 is Super Admin, who already approves every leave
-                ->where('is_disable', false)
-                ->where(fn ($q) => $q->where('role_id', 2) // role_id 2 is Admin
-                    ->orWhere('is_reporting_manager', true)
-                    ->orWhereIn('id', Department::whereNotNull('reporting_manager_id')->select('reporting_manager_id')))
-                ->orderBy('first_name')
-                ->orderBy('last_name')
+                ->selectableAsManager()
                 ->get();
 
             return response()->json([
@@ -496,9 +491,50 @@ class RegistrationController extends Controller
     }
 
     /**
+     * Download Employee Import Template
+     *
+     * Downloads `employee_import_template.xlsx`, the blank Excel file to fill in and upload to
+     * **Bulk Import Employees** (`POST /api/user/import`). It contains four sheets:
+     *
+     * - **Employees**: the sheet to fill in. Only headers, one employee per row. Red headers are required, grey are optional.
+     * - **Sample**: two filled-in dummy employees to copy the format from. This sheet is never imported.
+     * - **Instructions**: the steps, and what to enter in every column.
+     * - **Lists**: the choices behind the dropdowns.
+     *
+     * The department, designation, employee type and reporting manager dropdowns are read from the database on
+     * every download, so download a fresh template after changing any of them.
+     *
+     * The response is a binary file, not JSON. In the browser, read it as a blob:
+     * `const blob = await response.blob()`.
+     *
+     * @group User Management
+     * @authenticated
+     *
+     * @response 200 scenario="Template file (.xlsx)" <<binary>> employee_import_template.xlsx
+     * @response 401 scenario="Not logged in" {
+     *  "error": "Access token missing"
+     * }
+     */
+    public function downloadImportTemplate()
+    {
+        $writer = IOFactory::createWriter((new EmployeeImportTemplate())->build(), IOFactory::WRITER_XLSX);
+
+        return response()->streamDownload(
+            fn () => $writer->save('php://output'),
+            EmployeeImportTemplate::FILENAME,
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+        );
+    }
+
+    /**
      * Bulk Import Employees (Excel)
      *
      * Creates employees in bulk from an Excel/CSV file. The first sheet is read and row 1 must be the header row.
+     *
+     * **How to use:** download the blank file from **Download Employee Import Template**
+     * (`GET /api/user/import/template`), fill in its "Employees" sheet, then upload it here as `multipart/form-data`
+     * in the `file` field. If some rows fail, correct them and upload only those rows again.
+     * Do not set the `Content-Type` header yourself: the browser or Postman adds it with the required boundary.
      *
      * Every row is validated and saved independently: **valid rows are imported, invalid rows are skipped**,
      * and the response lists each skipped row with its spreadsheet row number and the reason(s).
@@ -515,6 +551,8 @@ class RegistrationController extends Controller
      * current_location, about, current_address2, same_as_current (yes/no), permanent_address1, permanent_address2,
      * permanent_city, permanent_state, permanent_pincode, permanent_country.
      * When reporting_manager_id is empty the department's default reporting manager is used.
+     * department_id, designation_id, employee_type_id and reporting_manager_id accept the ID (`3`) or the
+     * template's dropdown value (`3 - Finance`).
      * The permanent_* columns (except permanent_address2) are required unless same_as_current is "yes".
      *
      * personal_email, phone_no, alt_phone_no, office_id and office_email must be unique across existing
@@ -565,6 +603,13 @@ class RegistrationController extends Controller
      * @response 422 scenario="Empty file" {
      *  "status": false,
      *  "message": "The file does not contain any employee rows."
+     * }
+     * @response 422 scenario="Too many rows" {
+     *  "status": false,
+     *  "message": "The file has 1200 rows. A maximum of 1000 rows can be imported at once."
+     * }
+     * @response 401 scenario="Not logged in" {
+     *  "error": "Access token missing"
      * }
      * @response 422 scenario="Invalid file type" {
      *  "message": "The file field must be a file of type: xlsx, csv, xls.",

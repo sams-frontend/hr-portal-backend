@@ -1,11 +1,17 @@
 <?php
 
+use App\Exports\EmployeeImportTemplate;
+use App\Imports\UsersImport;
 use App\Models\Address;
+use App\Models\Department;
 use App\Models\LeaveBalance;
 use App\Models\LeaveType;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tymon\JWTAuth\Facades\JWTAuth;
@@ -206,4 +212,91 @@ it('rejects non Excel files', function () {
 it('requires authentication', function () {
     $this->post('/api/user/import', ['file' => employeeSheet([employeeRow()])], ['Accept' => 'application/json'])
         ->assertStatus(401);
+});
+
+/** Downloads the template through the API and returns it as an opened workbook. */
+function downloadTemplate(): Spreadsheet
+{
+    $response = test()->withHeader('Authorization', 'Bearer ' . test()->token)->get('/api/user/import/template');
+    $response->assertOk()->assertDownload('employee_import_template.xlsx');
+
+    $path = tempnam(sys_get_temp_dir(), 'tpl') . '.xlsx';
+    file_put_contents($path, $response->streamedContent());
+
+    return IOFactory::load($path);
+}
+
+function workbookUpload(Spreadsheet $workbook): UploadedFile
+{
+    $path = tempnam(sys_get_temp_dir(), 'tpl') . '.xlsx';
+    (new Xlsx($workbook))->save($path);
+
+    return new UploadedFile($path, 'employees.xlsx', null, null, true);
+}
+
+it('downloads a template with every importable column and live dropdown values', function () {
+    Department::create(['uuid' => Str::uuid(), 'name' => '=Legal']);
+
+    $workbook = downloadTemplate();
+
+    expect($workbook->getSheetNames())->toBe(['Employees', 'Sample', 'Instructions', 'Lists'])
+        ->and($workbook->getSheet(0)->rangeToArray('A1:AI1')[0])->toBe(UsersImport::COLUMNS);
+
+    $departments = collect($workbook->getSheetByName('Lists')->toArray(null, false))->pluck(3)->filter()->values()->all();
+    expect($departments)->toBe(['department_id', '1 - IT', '2 - Marketing', '3 - Finance', '4 - HR', '5 - =Legal']);
+
+    // Same people as the registration form's dropdown.
+    $managers = collect($workbook->getSheetByName('Lists')->toArray())->pluck(6)->filter()->skip(1)->map(fn ($m) => (int) $m)->values()->all();
+    $formManagers = $this->withHeader('Authorization', 'Bearer ' . $this->token)->getJson('/api/user/form-options')->json('reporting_managers.*.id');
+    expect($managers)->toBe($formManagers)->not->toBeEmpty();
+
+    $column = Coordinate::stringFromColumnIndex(array_search('department_id', UsersImport::COLUMNS) + 1);
+    // Checked on the built workbook: PhpSpreadsheet drops dropdowns on empty rows when reading a file back.
+    $dropdowns = (new EmployeeImportTemplate())->build()->getSheet(0)->getDataValidationCollection();
+    expect($dropdowns["{$column}2:{$column}" . (UsersImport::MAX_ROWS + 1)]->getFormula1())->toBe('Lists!$D$2:$D$6');
+});
+
+it('does not import anything from an untouched template', function () {
+    $before = User::count();
+
+    uploadEmployees(workbookUpload(downloadTemplate()))
+        ->assertStatus(422)
+        ->assertJson(['message' => 'The file does not contain any employee rows.']);
+
+    expect(User::count())->toBe($before);
+});
+
+it('imports the template once the sample rows are copied into the Employees sheet', function () {
+    $workbook = downloadTemplate();
+    $rows = $workbook->getSheetByName('Sample')->rangeToArray('A2:AI3', null, true, false);
+    $workbook->getSheet(0)->fromArray($rows, null, 'A2', true);
+
+    uploadEmployees(workbookUpload($workbook))
+        ->assertOk()
+        ->assertJson(['summary' => ['total_rows' => 2, 'imported' => 2, 'failed' => 0]]);
+
+    $rahul = User::where('personal_email', 'rahul.sample@example.com')->firstOrFail();
+    expect($rahul->only(['phone_no', 'date_of_birth', 'department_id', 'designation_id', 'employee_type_id', 'reporting_manager_id']))
+        ->toBe(['phone_no' => '9000000001', 'date_of_birth' => '1995-05-10', 'department_id' => 1,
+            'designation_id' => 1, 'employee_type_id' => 1, 'reporting_manager_id' => User::selectableAsManager()->value('id')]);
+
+    $priya = User::where('personal_email', 'priya.sample@example.com')->firstOrFail();
+    expect(Address::where('user_id', $priya->id)->where('type', 'permanent')->value('city'))->toBe('Chennai');
+});
+
+it('accepts dropdown values for ID columns and rejects unknown ones', function () {
+    $response = uploadEmployees(employeeSheet([
+        employeeRow(['department_id' => '3 - Finance']),
+        employeeRow(['department_id' => '999 - Nope']),
+        employeeRow(['department_id' => 'Finance']),
+    ]));
+
+    $response->assertOk()->assertJsonPath('summary.imported', 1);
+    expect($response->json('failed.*.row'))->toBe([3, 4])
+        ->and($response->json('failed.*.errors.department_id'))->toHaveCount(2)
+        ->and(User::where('personal_email', 'import1@example.com')->value('department_id'))->toBe(3);
+});
+
+it('requires authentication to download the template', function () {
+    $this->getJson('/api/user/import/template')->assertStatus(401);
 });
