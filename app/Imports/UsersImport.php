@@ -3,11 +3,11 @@
 namespace App\Imports;
 
 use App\Http\Controllers\user\RegistrationController;
+use App\Imports\Concerns\ReadsImportSheet;
 use App\Models\Address;
 use App\Models\Department;
 use App\Models\User;
 use Carbon\Carbon;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,9 +16,6 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
-use Maatwebsite\Excel\Facades\Excel;
-use Maatwebsite\Excel\HeadingRowImport;
-use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 /**
  * Bulk-creates employees from an Excel / CSV sheet (first sheet, header in row 1).
@@ -28,6 +25,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  */
 class UsersImport implements WithHeadingRow
 {
+    use ReadsImportSheet;
+
     /** Columns that must exist in the header row. */
     public const REQUIRED_COLUMNS = [
         'first_name', 'last_name', 'gender', 'personal_email', 'phone_no', 'date_of_birth',
@@ -58,30 +57,6 @@ class UsersImport implements WithHeadingRow
 
     /** Numeric foreign keys; every other column is treated as text. */
     public const ID_COLUMNS = ['department_id', 'designation_id', 'employee_type_id', 'reporting_manager_id'];
-
-    /** Header names (normalised the same way WithHeadingRow does) found in the file. */
-    public function headings(UploadedFile $file): array
-    {
-        $headings = (new HeadingRowImport())->toArray($file)[0][0] ?? [];
-
-        return array_values(array_filter($headings, fn ($h) => $h !== null && $h !== ''));
-    }
-
-    public function missingColumns(UploadedFile $file): array
-    {
-        return array_values(array_diff(self::REQUIRED_COLUMNS, $this->headings($file)));
-    }
-
-    /** @return Collection<int, array{row: int, data: array}> non-empty rows with their spreadsheet row number */
-    public function rows(UploadedFile $file): Collection
-    {
-        $sheet = Excel::toCollection($this, $file)->first() ?? collect();
-
-        return $sheet
-            ->map(fn ($row, $i) => ['row' => $i + 2, 'data' => $row->toArray()]) // +2: 0-based index + header row
-            ->filter(fn ($r) => collect($r['data'])->contains(fn ($v) => $v !== null && trim((string) $v) !== ''))
-            ->values();
-    }
 
     /**
      * @return array{imported: list<array>, failed: list<array>}
@@ -227,28 +202,6 @@ class UsersImport implements WithHeadingRow
         }
 
         return $data;
-    }
-
-    /** Returns Y-m-d when the value is a recognisable date, otherwise the raw value (so validation reports it). */
-    private function normaliseDate(mixed $value): mixed
-    {
-        if ($value instanceof \DateTimeInterface) {
-            return $value->format('Y-m-d');
-        }
-        if (is_int($value) || is_float($value)) {
-            // Excel stores dates as serial day numbers.
-            return $value > 0 && $value < 2958466
-                ? ExcelDate::excelToDateTimeObject($value)->format('Y-m-d')
-                : (string) $value;
-        }
-        foreach (['Y-m-d', 'd-m-Y', 'd/m/Y', 'Y/m/d', 'd.m.Y'] as $format) {
-            $date = \DateTime::createFromFormat('!' . $format, (string) $value);
-            if ($date && $date->format($format) === (string) $value) {
-                return $date->format('Y-m-d');
-            }
-        }
-
-        return (string) $value;
     }
 
     private function save(array $data): User
