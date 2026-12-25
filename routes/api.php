@@ -9,6 +9,7 @@ use App\Http\Controllers\manage_Leaves\LeaveRequestController;
 use App\Http\Controllers\manage_Leaves\LeaveTypeController;
 use App\Http\Controllers\manage_Leaves\YearEndLeaveController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\policy\PolicyController;
 use App\Http\Controllers\resignation\ResignationController;
 use App\Http\Controllers\user\ProfileController;
 use App\Http\Controllers\user\AuthController;
@@ -138,6 +139,17 @@ Route::middleware(['verify.tokens'])->group(function () {
         Route::get('/bday-anniversaries', [DashboardController::class, 'showbirthdayAnniversaries']);
         Route::get('/on-leave', [DashboardController::class, 'showOffThisWeekEmployees']);
         Route::get('/stats', [DashboardController::class, 'showStatsComponentData']);
+    });
+
+    Route::prefix('policies')->group(function () {
+        Route::get('/', [PolicyController::class, 'index']);
+        Route::get('/{id}/file', [PolicyController::class, 'download'])->whereNumber('id');
+
+        Route::middleware(EnsureAdmin::class . ':manage company policies')->group(function () {
+            Route::post('/', [PolicyController::class, 'store']);
+            Route::post('/{id}', [PolicyController::class, 'update'])->whereNumber('id'); // POST: PHP cannot read file uploads from PUT
+            Route::delete('/{id}', [PolicyController::class, 'destroy'])->whereNumber('id');
+        });
     });
 
     Route::prefix('attendance')->group(function () {
