@@ -494,7 +494,7 @@ class RegistrationController extends Controller
      * Download Employee Import Template
      *
      * Downloads `employee_import_template.xlsx`, the blank Excel file to fill in and upload to
-     * **Bulk Import Employees** (`POST /api/user/import`). It contains four sheets:
+     * **Bulk Import Employees** (`POST /api/user/import`). Admin / Super Admin only. It contains four sheets:
      *
      * - **Employees**: the sheet to fill in. Only headers, one employee per row. Red headers are required, grey are optional.
      * - **Sample**: two filled-in dummy employees to copy the format from. This sheet is never imported.
@@ -514,6 +514,10 @@ class RegistrationController extends Controller
      * @response 401 scenario="Not logged in" {
      *  "error": "Access token missing"
      * }
+     * @response 403 scenario="Not an Admin" {
+     *  "status": false,
+     *  "message": "Only an Admin can import employees"
+     * }
      */
     public function downloadImportTemplate()
     {
@@ -530,6 +534,7 @@ class RegistrationController extends Controller
      * Bulk Import Employees (Excel)
      *
      * Creates employees in bulk from an Excel/CSV file. The first sheet is read and row 1 must be the header row.
+     * Admin / Super Admin only.
      *
      * **How to use:** download the blank file from **Download Employee Import Template**
      * (`GET /api/user/import/template`), fill in its "Employees" sheet, then upload it here as `multipart/form-data`
@@ -610,6 +615,10 @@ class RegistrationController extends Controller
      * }
      * @response 401 scenario="Not logged in" {
      *  "error": "Access token missing"
+     * }
+     * @response 403 scenario="Not an Admin" {
+     *  "status": false,
+     *  "message": "Only an Admin can import employees"
      * }
      * @response 422 scenario="Invalid file type" {
      *  "message": "The file field must be a file of type: xlsx, csv, xls.",

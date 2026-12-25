@@ -15,6 +15,7 @@ use App\Http\Controllers\user\AuthController;
 use App\Http\Controllers\user\DepartmentManagerController;
 use App\Http\Controllers\user\EmployeeController;
 use App\Http\Controllers\user\RegistrationController;
+use App\Http\Middleware\EnsureAdmin;
 use App\Models\Appreciation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -43,8 +44,10 @@ Route::middleware(['verify.tokens'])->group(function () {
 
     Route::prefix('user')->group(function () {
         Route::get('/form-options', [RegistrationController::class, 'sendFormOptions'])->name('user.form.options');
-        Route::get('/import/template', [RegistrationController::class, 'downloadImportTemplate']);
-        Route::post('/import', [RegistrationController::class, 'importExcel']);
+        Route::middleware(EnsureAdmin::class)->group(function () {
+            Route::get('/import/template', [RegistrationController::class, 'downloadImportTemplate']);
+            Route::post('/import', [RegistrationController::class, 'importExcel']);
+        });
         Route::post('/personal-info', [RegistrationController::class, 'savePersonalInfo'])->name('user.personalInfo.save');
         Route::post('/address', [RegistrationController::class, 'saveAddress'])->name('user.address.save');
         Route::post('/employment-details', [RegistrationController::class, 'saveEmploymentDetails'])->name('user.employmentDetails.save');

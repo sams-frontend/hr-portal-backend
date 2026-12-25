@@ -300,3 +300,18 @@ it('accepts dropdown values for ID columns and rejects unknown ones', function (
 it('requires authentication to download the template', function () {
     $this->getJson('/api/user/import/template')->assertStatus(401);
 });
+
+it('lets only admins download the template and import', function () {
+    $before = User::count();
+
+    foreach ([1 => 200, 2 => 200, 3 => 403] as $role => $status) {
+        $this->admin->forceFill(['role_id' => $role])->save();
+        $this->app['auth']->forgetGuards();
+
+        $this->withHeader('Authorization', 'Bearer ' . $this->token)->get('/api/user/import/template')->assertStatus($status);
+        $response = uploadEmployees(employeeSheet([employeeRow()]))->assertStatus($status);
+    }
+
+    $response->assertExactJson(['status' => false, 'message' => 'Only an Admin can import employees']);
+    expect(User::count())->toBe($before + 2);
+});
