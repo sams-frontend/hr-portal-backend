@@ -64,6 +64,28 @@ sudo journalctl -u essl-attendance -f
 Make a test punch. The log should show `Saved punch`. `Rejected device SN=...` means
 that serial number is missing from `ALLOWED_DEVICE_SNS`.
 
+## Update the script
+
+Deploying Laravel does not update the receiver. After pulling a new version, run
+from this directory:
+
+```bash
+sudo cp essl_server.py requirements.txt /opt/essl-attendance/
+sudo /opt/essl-attendance/venv/bin/pip install -r /opt/essl-attendance/requirements.txt
+sudo systemctl restart essl-attendance
+sudo systemctl status essl-attendance
+```
+
+If `essl-attendance.service` changed, do this before the restart:
+
+```bash
+sudo cp essl-attendance.service /etc/systemd/system/
+sudo systemctl daemon-reload
+```
+
+If `essl-attendance.env.example` has new settings, add them to
+`/etc/essl-attendance.env` by hand. Do not copy over that file; it holds the password.
+
 ## Recover missed attendance
 
 Run after the first install, and whenever an employee is added after they have
